@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+    <meta charset="UTF-8">
+    <title>Lab Stock Cloud v17</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <style>
+        :root { --bg: #0a0f1a; --drawer: #1e293b; --accent: #3b82f6; --border: #475569; --text: #ffffff; }
+        body { background: var(--bg); color: var(--text); font-family: sans-serif; margin: 0; padding: 0; }
+        header { background: #161e2e; padding: 15px 25px; display: flex; align-items: center; border-bottom: 2px solid var(--accent); position: sticky; top: 0; z-index: 100; }
+        .search-box { flex: 1; margin: 0 20px; }
+        #searchInput { width: 100%; background: #000; border: 2px solid var(--border); padding: 12px; border-radius: 8px; color: #fff; outline: none; }
+        .stats { background: #1e3a8a; padding: 8px 15px; border-radius: 5px; font-weight: bold; border: 1px solid var(--accent); min-width: 80px; text-align: center; }
+        main { padding: 25px; }
+        .drawer-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(115px, 1fr)); gap: 12px; }
+        .drawer { height: 110px; background: var(--drawer); border: 2px solid #64748b; border-radius: 12px; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; position: relative; transition: 0.2s; }
+        .drawer:hover { border-color: var(--accent); transform: scale(1.05); }
+        .drawer.filled { border-color: var(--accent); background: rgba(59, 130, 246, 0.15); }
+        .drawer-num { font-size: 11px; position: absolute; top: 8px; left: 10px; color: #94a3b8; font-weight: bold; }
+        .drawer-name { font-weight: bold; font-size: 14px; text-align: center; padding: 0 10px; color: #fff; }
+        .drawer-cat { font-size: 9px; color: var(--accent); text-transform: uppercase; margin-top: 5px; font-weight: bold; }
+        .modal { position: fixed; inset: 0; background: rgba(0,0,0,0.9); display: none; align-items: center; justify-content: center; z-index: 200; backdrop-filter: blur(5px); }
+        .modal-content { background: #1e293b; padding: 30px; border-radius: 20px; width: 450px; border: 2px solid var(--accent); }
+        label { display: block; font-size: 11px; color: #94a3b8; font-weight: bold; margin-bottom: 5px; text-transform: uppercase; }
+        input { width: 100%; padding: 12px; margin-bottom: 15px; background: #0f172a; border: 1px solid var(--border); color: white; border-radius: 8px; box-sizing: border-box; font-size: 15px; }
+        .btn { background: var(--accent); color: white; border: none; padding: 15px; width: 100%; border-radius: 10px; font-weight: bold; cursor: pointer; }
+    </style>
+</head>
+<body>
+
+    <header>
+        <div style="font-weight: bold; color: var(--accent);">LAB_STOCK CLOUD</div>
+        <div class="search-box">
+            <input type="text" id="searchInput" oninput="handleSearch()" placeholder="Pesquise gaveta, componente ou categoria...">
+        </div>
+        <div style="display: flex; gap: 10px; align-items: center;">
+            <button onclick="init()" title="Sincronizar" style="background:none; border:none; color:white; font-size:20px; cursor:pointer;">🔄</button>
+            <div class="stats"><span id="statFilled">0</span>/480</div>
+        </div>
+    </header>
+
+    <main>
+        <div id="mainGrid" class="drawer-grid"></div>
+    </main>
+
+    <div id="modal" class="modal">
+        <div class="modal-content">
+            <h2 id="modalTitle" style="color:var(--accent); margin-top:0;">Gaveta #</h2>
+            <label>Nome do Componente:</label>
+            <input type="text" id="itemName">
+            <label>Quantidade:</label>
+            <input type="number" id="itemQty">
+            <label>Categoria:</label>
+            <input type="text" id="itemCat" list="catSuggestions">
+            <datalist id="catSuggestions"></datalist>
+            
+            <button class="btn" id="saveBtn" onclick="saveDrawer()">SALVAR NA NUVEM</button>
+            <button onclick="closeModal()" style="background:none; border:none; color:#94a3b8; width:100%; margin-top:15px; cursor:pointer;">Cancelar</button>
+        </div>
+    </div>
+
+    <script>
+        // --- DADOS DO SEU PROJETO (CONFORME SUA IMAGEM) ---
+        const SB_URL = "https://jrspllvtkymxfqeaosnf.supabase.co"; 
+        const SB_KEY = "sb_publishable_aYQuU438ujiigHeNtlMgTA_YB3DJuDD"; // Copie de 'Publishable key' na image_43299e
+        // --------------------------------------------------
+
+        const _supabase = supabase.createClient(SB_URL, SB_KEY);
+        let inventory = Array.from({ length: 480 }, (_, i) => ({ id: i + 1, name: "", qty: 0, cat: "Geral" }));
+        let activeId = null;
+
+        async function init() {
+            try {
+                const { data, error } = await _supabase.from('inventory').select('*').order('id', { ascending: true });
+                if (data && data.length > 0) {
+                    data.forEach(item => {
+                        const idx = inventory.findIndex(x => x.id === item.id);
+                        if (idx !== -1) inventory[idx] = item;
+                    });
+                }
+            } catch (e) { console.log("Offline: Usando dados locais."); }
+            render();
+        }
+
+        function render(filtered = null) {
+            const grid = document.getElementById('mainGrid');
+            const data = filtered || inventory;
+            grid.innerHTML = data.map(item => `
+                <div class="drawer ${item.name ? 'filled' : ''}" onclick="openModal(${item.id})">
+                    <span class="drawer-num">${item.id}</span>
+                    <span class="drawer-name">${item.name || ''}</span>
+                    ${item.name ? `<span class="drawer-cat">${item.cat || 'Geral'}</span>` : ''}
+                </div>
+            `).join('');
+            document.getElementById('statFilled').innerText = inventory.filter(i => i.name && i.name.trim() !== "").length;
+            updateDatalist();
+        }
+
+        function updateDatalist() {
+            const cats = [...new Set(inventory.map(i => i.cat).filter(Boolean))];
+            document.getElementById('catSuggestions').innerHTML = cats.map(c => `<option value="${c}">`).join('');
+        }
+
+        async function saveDrawer() {
+            const btn = document.getElementById('saveBtn');
+            btn.innerText = "SINCRONIZANDO...";
+            
+            const item = {
+                id: activeId,
+                name: document.getElementById('itemName').value,
+                qty: parseInt(document.getElementById('itemQty').value) || 0,
+                cat: document.getElementById('itemCat').value || "Geral"
+            };
+
+            const { error } = await _supabase.from('inventory').upsert(item);
+            
+            if (!error) {
+                const idx = inventory.findIndex(i => i.id === activeId);
+                inventory[idx] = item;
+                closeModal();
+                render();
+            } else {
+                alert("Erro: Verifique se a tabela 'inventory' existe e se o RLS está desativado.");
+            }
+            btn.innerText = "SALVAR NA NUVEM";
+        }
+
+        function openModal(id) {
+            activeId = id;
+            const item = inventory.find(i => i.id === id);
+            document.getElementById('modalTitle').innerText = "Gaveta #" + id;
+            document.getElementById('itemName').value = item.name || "";
+            document.getElementById('itemQty').value = item.qty || 0;
+            document.getElementById('itemCat').value = item.cat || "Geral";
+            document.getElementById('modal').style.display = 'flex';
+        }
+
+        function closeModal() { document.getElementById('modal').style.display = 'none'; }
+        
+        function handleSearch() {
+            const term = document.getElementById('searchInput').value.toLowerCase();
+            const res = inventory.filter(i => `${i.id} ${i.name} ${i.cat}`.toLowerCase().includes(term));
+            render(res);
+        }
+
+        init();
+    </script>
+</body>
+</html>
